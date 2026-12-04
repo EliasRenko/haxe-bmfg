@@ -1,24 +1,19 @@
 package;
 
-import math.Vec2;
-
-/**
- * BMFG_Export class - DLL entry point and API for C# integration
- * Exposes the font baking engine as a DLL for external applications
- */
+import SDL;
 
 @:headerCode('#include "BMFG_Native.h"')
 @:cppFileCode('
 #include <SDL3/SDL_log.h>
 
 // Alias for cleaner code
-using Engine = ::BMFG_Export_obj;
+using BMFGApp = ::BMFG_Export_obj;
 
 // Global state
 bool hxcpp_initialized = false;
 
 // Callbacks
-EngineCallback g_callback = nullptr;
+AppCallback g_callback = nullptr;
 
 // SDL log output function that forwards to C# callback
 void SDLCALL CustomLogOutput(void* userdata, int category, SDL_LogPriority priority, const char* message) {
@@ -42,7 +37,7 @@ void SDLCALL CustomLogOutput(void* userdata, int category, SDL_LogPriority prior
 
 extern "C" {
     // Set callback function for C# to receive messages
-    __declspec(dllexport) void setCallback(EngineCallback callback) {
+    __declspec(dllexport) void setCallback(AppCallback callback) {
         g_callback = callback;
         if (callback != nullptr) {
             // Hook SDL log output to forward to C# callback
@@ -63,7 +58,7 @@ extern "C" {
         return err;  // Returns NULL on success, error message on failure
     }
     
-    // Engine API
+    // App API
     __declspec(dllexport) int init() {
         // Ensure runtime is initialized first
         if (!hxcpp_initialized) {
@@ -74,10 +69,10 @@ extern "C" {
         
         // Use NativeAttach to properly set up the thread
         hx::NativeAttach attach;
-        return Engine::init();
+        return BMFGApp::init();
     }
     
-    __declspec(dllexport) int initWithCallback(EngineCallback callback) {
+    __declspec(dllexport) int initWithCallback(AppCallback callback) {
         // Set callback first
         setCallback(callback);
         
@@ -86,103 +81,104 @@ extern "C" {
     }
     
     __declspec(dllexport) void updateFrame(float deltaTime) {
-        Engine::updateFrame(deltaTime);
+        BMFGApp::updateFrame(deltaTime);
     }
     
     __declspec(dllexport) void render() {
-        Engine::render();
+        BMFGApp::render();
     }
     
     __declspec(dllexport) void swapBuffers() {
-        Engine::swapBuffers();
-    }
-    
-    __declspec(dllexport) void shutdownEngine() {
-        Engine::engineShutdown();
+        BMFGApp::swapBuffers();
     }
     
     __declspec(dllexport) void release() {
-        Engine::release();
+        BMFGApp::release();
     }
     
     __declspec(dllexport) void loadState(int stateIndex) {
-        Engine::loadState(stateIndex);
+        BMFGApp::loadState(stateIndex);
     }
     
-    __declspec(dllexport) int isRunning() {
-        return Engine::engineIsRunning();
+    __declspec(dllexport) int active() {
+        return BMFGApp::active();
     }
     
     __declspec(dllexport) int getWindowWidth() {
-        return Engine::engineGetWindowWidth();
+        return BMFGApp::getWindowWidth();
     }
     
     __declspec(dllexport) int getWindowHeight() {
-        return Engine::engineGetWindowHeight();
+        return BMFGApp::getWindowHeight();
     }
     
     __declspec(dllexport) void setWindowSize(int width, int height) {
-        Engine::engineSetWindowSize(width, height);
+        BMFGApp::setWindowSize(width, height);
     }
     
     __declspec(dllexport) void* getWindowHandle() {
-        return Engine::getWindowHandle();
+        return BMFGApp::getWindowHandle();
     }
     
     __declspec(dllexport) void setWindowPosition(int x, int y) {
-        Engine::setWindowPosition(x, y);
-    }
-    
-    __declspec(dllexport) void setWindowSizeAndBorderless(int width, int height) {
-        Engine::engineSetWindowSizeAndBorderless(width, height);
+        BMFGApp::setWindowPosition(x, y);
     }
     
     __declspec(dllexport) void onMouseButtonDown(int x, int y, int button) {
-        Engine::onMouseButtonDown(x, y, button);
+        BMFGApp::onMouseButtonDown(x, y, button);
     }
 
     __declspec(dllexport) void onMouseButtonUp(int x, int y, int button) {
-        Engine::onMouseButtonUp(x, y, button);
+        BMFGApp::onMouseButtonUp(x, y, button);
     }
 
     __declspec(dllexport) void onKeyboardDown(int keyCode) {
-        Engine::onKeyboardDown(keyCode);
+        BMFGApp::onKeyboardDown(keyCode);
     }
 
     __declspec(dllexport) void onKeyboardUp(int keyCode) {
-        Engine::onKeyboardUp(keyCode);
+        BMFGApp::onKeyboardUp(keyCode);
     }
     
-    __declspec(dllexport) void importFont(const char* fontPath, float fontSize) {
-        Engine::importFont(fontPath, fontSize);
+    __declspec(dllexport) int getAtlasWidth() {
+        return BMFGApp::getAtlasWidth();
+    }
+
+    __declspec(dllexport) int getAtlasHeight() {
+        return BMFGApp::getAtlasHeight();
+    }
+
+    __declspec(dllexport) int importFont(const char* fontPath, float fontSize) {
+        return BMFGApp::importFont(fontPath, fontSize);
+    }
+
+    __declspec(dllexport) int clearFonts() {
+        return BMFGApp::clearFonts();
     }
     
-    __declspec(dllexport) void rebakeFont(float fontSize, int atlasWidth, int atlasHeight, int firstChar, int numChars) {
-        Engine::rebakeFont(fontSize, atlasWidth, atlasHeight, firstChar, numChars);
+    __declspec(dllexport) int rebakeFont(float fontSize, int atlasWidth, int atlasHeight, int firstChar, int numChars) {
+        return BMFGApp::rebakeFont(fontSize, atlasWidth, atlasHeight, firstChar, numChars);
     }
     
-    __declspec(dllexport) void exportFont(const char* outputPath) {
-        Engine::exportFont(outputPath);
+    __declspec(dllexport) int exportFont(const char* outputPath) {
+        return BMFGApp::exportFont(outputPath);
     }
     
-    __declspec(dllexport) void loadFont(const char* outputName) {
-        Engine::loadFont(outputName);
+    __declspec(dllexport) int loadFont(const char* outputName) {
+        return BMFGApp::loadFont(outputName);
     }
-}
-')
+}')
 
 class BMFG_Export {
     
     // Store app instance
-    private static var app:App = null;
-    private static var initialized:Bool = false;
+    public static var app:App = null;
     
     /**
      * DLL Main - called when DLL mode is active
      */
     public static function main():Void {
         trace("Haxe BMFG DLL loaded - ready for API calls");
-        trace("Available exports: EngineInit, EngineUpdate, EngineRender, etc.");
     }
     
     // Custom log function that uses SDL logging (forwarded to C# via CustomLogOutput)
@@ -196,15 +192,17 @@ class BMFG_Export {
      */
     @:keep
     public static function init():Int {
-        if (initialized) {
-            log("Engine already initialized");
+        if (app != null && app.active) {
+            log("App is already initialized");
             return 1;
         }
         
         try {
-            log("Editor: Initializing engine...");
+            log("Editor: Initializing app...");
             app = new App();
-            if (!app.init()) {
+            app.init();
+
+            if (app.window == null) {
                 log("Editor: App.init() failed");
                 return 0;
             }
@@ -213,12 +211,12 @@ class BMFG_Export {
             app.addState(new FontBakerState(app));
             app.log.info(1, "FontBakerState loaded");
             
-            initialized = true;
-            log("Engine initialized successfully");
+            log("App initialized successfully");
 
             return 1;
+
         } catch (e:Dynamic) {
-            log("Editor: Init error: " + e);
+            log("App init error: " + e);
             return 0;
         }
     }
@@ -227,34 +225,31 @@ class BMFG_Export {
      * Run one frame update
      * @param deltaTime Time since last frame in seconds
      */
-    @:keep
-    public static function updateFrame(deltaTime:Float):Void {
-        if (app == null || !initialized) {
-            log("Editor: Cannot update - engine not initialized");
-            return;
-        }
-        
-        try {
-            // Process events and update frame
-            app.processEvents();
-            app.updateFrame(deltaTime);
-        } catch (e:Dynamic) {
-            log("Editor: Update error: " + e);
-        }
-    }
+	@:keep
+	public static function updateFrame(deltaTime:Float):Void {
+		if (app.active) {
+			try {
+				// Process events and update frame
+				app.processEvents();
+				app.updateFrame(deltaTime);
+			} catch (e:Dynamic) {
+				log("Editor: Update error: " + e);
+			}
+		}
+	}
     
     /**
      * Render one frame
      */
     @:keep
     public static function render():Void {
-        if (app == null || !initialized) {
+        if (!app.active) {
             log("Editor: Cannot render - engine not initialized");
             return;
         }
         
         try {
-            app.renderFrame();
+            app.render();
         } catch (e:Dynamic) {
             log("Editor: Render error: " + e);
             #if cpp
@@ -272,21 +267,8 @@ class BMFG_Export {
      */
     @:keep
     public static function swapBuffers():Void {
-        if (app != null && initialized) {
-            app.swapBuffers();
-        }
-    }
-    
-    /**
-     * Shutdown the engine
-     */
-    @:keep
-    public static function engineShutdown():Void {
-        log("Editor: Shutting down engine...");
-        if (app != null) {
-            app.release();
-            app = null;
-            initialized = false;
+        if (app.active) {
+            SDL.swapWindow(app.window.ptr);
         }
     }
     
@@ -296,11 +278,10 @@ class BMFG_Export {
     @:keep
     public static function release():Void {
         log("Editor: Releasing engine resources...");
-        if (app != null) {
+        if (app.active) {
             app.release();
             log("Editor: Engine resources released");
             app = null;
-            initialized = false;
         }
     }
     
@@ -311,7 +292,7 @@ class BMFG_Export {
      */
     @:keep
     public static function loadState(stateId:Int):Int {
-        if (app == null || !initialized) {
+        if (!app.active) {
             log("Editor: Engine not initialized");
             return 0;
         }
@@ -338,8 +319,8 @@ class BMFG_Export {
      * @return 1 if running, 0 if stopped
      */
     @:keep
-    public static function engineIsRunning():Int {
-        if (app != null && initialized) {
+    public static function active():Int {
+        if (app != null) {
             return app.active ? 1 : 0;
         }
         return 0;
@@ -349,9 +330,9 @@ class BMFG_Export {
      * Get window width
      */
     @:keep
-    public static function engineGetWindowWidth():Int {
-        if (app != null && initialized) {
-            return app.WINDOW_WIDTH;
+    public static function getWindowWidth():Int {
+        if (app.active) {
+            return app.window != null ? app.window.size.x : 0;
         }
         return 0;
     }
@@ -360,9 +341,9 @@ class BMFG_Export {
      * Get window height
      */
     @:keep
-    public static function engineGetWindowHeight():Int {
-        if (app != null && initialized) {
-            return app.WINDOW_HEIGHT;
+    public static function getWindowHeight():Int {
+        if (app.active) {
+            return app.window != null ? app.window.size.y : 0;
         }
         return 0;
     }
@@ -371,9 +352,9 @@ class BMFG_Export {
      * Set window size
      */
     @:keep
-    public static function engineSetWindowSize(width:Int, height:Int):Void {
-        if (app != null && initialized) {
-            app.window.size = new Vec2(width, height);
+    public static function setWindowSize(width:Int, height:Int):Void {
+        if (app.active) {
+            app.window.size = {x: width, y: height};
         }
     }
     
@@ -383,8 +364,9 @@ class BMFG_Export {
      */
     @:keep
     public static function getWindowHandle():cpp.RawPointer<cpp.Void> {
-        if (app != null && initialized && app.window != null) {
-            return untyped __cpp__("SDL_GetPointerProperty(SDL_GetWindowProperties({0}), SDL_PROP_WINDOW_WIN32_HWND_POINTER, NULL)", app.window.ptr);
+        if (app.active && app.window != null) {
+            return app.getWindowHandle();
+            //return untyped __cpp__("SDL_GetPointerProperty(SDL_GetWindowProperties({0}), SDL_PROP_WINDOW_WIN32_HWND_POINTER, NULL)", app.window.ptr);
         }
         return null;
     }
@@ -394,32 +376,21 @@ class BMFG_Export {
      */
     @:keep
     public static function setWindowPosition(x:Int, y:Int):Void {
-        if (app != null && initialized && app.window != null) {
+        if (app.active && app.window != null) {
             app.window.setPosition(x, y);
-        }
-    }
-    
-    /**
-     * Set window size and make it borderless for embedding
-     */
-    @:keep
-    public static function engineSetWindowSizeAndBorderless(width:Int, height:Int):Void {
-        if (app != null && initialized && app.window != null) {
-            //app.window.setSize(width, height);
-            //app.window.setBorderless(true);
         }
     }
     
     @:keep
     public static function onMouseButtonDown(x:Int, y:Int, button:Int):Void {
-        if (app != null && initialized) {
+        if (app.active) {
             @:privateAccess app.onMouseButtonDown(x, y, button, 1);
         }
     }
 
     @:keep
     public static function onMouseButtonUp(x:Int, y:Int, button:Int):Void {
-        if (app != null && initialized) {
+        if (app.active) {
             @:privateAccess app.onMouseButtonUp(x, y, button, 1);
         }
     }
@@ -430,7 +401,7 @@ class BMFG_Export {
      */
     @:keep
     public static function onKeyboardDown(scancode:Int):Void {
-        if (app != null && initialized) {
+        if (app.active) {
             // Pass scancode as keycode since use_scancodes is not defined
             // and Keycode constants are actually scancode values
             @:privateAccess app.onKeyDown(scancode, scancode, false, 0, 1);
@@ -443,23 +414,37 @@ class BMFG_Export {
      */
     @:keep
     public static function onKeyboardUp(scancode:Int):Void {
-        if (app != null && initialized) {
+        if (app.active) {
             // Pass scancode as keycode since use_scancodes is not defined
             // and Keycode constants are actually scancode values
             @:privateAccess app.onKeyUp(scancode, scancode, false, 0, 1);
         }
     }
     
+    @:keep
+    public static function getAtlasWidth():Int {
+        if (app == null || !app.active || !Std.isOfType(app.currentState, FontBakerState)) return 0;
+        var state:FontBakerState = cast app.currentState;
+        return state.getAtlasWidth();
+    }
+
+    @:keep
+    public static function getAtlasHeight():Int {
+        if (app == null || !app.active || !Std.isOfType(app.currentState, FontBakerState)) return 0;
+        var state:FontBakerState = cast app.currentState;
+        return state.getAtlasHeight();
+    }
+
     /**
      * Import a TTF font - loads, bakes to RAM texture, and displays without exporting to disk
      * @param fontPath Path to the TTF font file
      * @param fontSize Font size in pixels
      */
     @:keep
-    public static function importFont(fontPath:String, fontSize:Float):Void {
-        if (app == null || !initialized) {
+    public static function importFont(fontPath:String, fontSize:Float):Int {
+        if (!app.active) {
             log("Editor: Cannot import font - engine not initialized");
-            return;
+            return 0;
         }
         
         try {
@@ -470,12 +455,27 @@ class BMFG_Export {
             if (state != null && Std.isOfType(state, FontBakerState)) {
                 var fontState:FontBakerState = cast state;
                 fontState.importFont(fontPath, fontSize);
+                return 1;
             } else {
                 log("Editor: Current state is not FontBakerState");
+                return 0;
             }
         } catch (e:Dynamic) {
             log("Editor: Import font error: " + e);
+            return 0;
         }
+    }
+
+    @:keep
+    public static function clearFonts():Int {
+        if (!app.active) return 0;
+        var state = app.currentState;
+        if (state != null && Std.isOfType(state, FontBakerState)) {
+            var fontState:FontBakerState = cast state;
+            fontState.clearFonts();
+            return 1;
+        }
+        return 0;
     }
     
     /**
@@ -484,10 +484,10 @@ class BMFG_Export {
      * @param fontSize Font size in pixels
      */
     @:keep
-    public static function exportFont(outputPath:String):Void {
-        if (app == null || !initialized) {
+    public static function exportFont(outputPath:String):Int {
+        if (!app.active) {
             log("Editor: Cannot export font - engine not initialized");
-            return;
+            return 0;
         }
         
         try {
@@ -498,27 +498,30 @@ class BMFG_Export {
             if (state != null && Std.isOfType(state, FontBakerState)) {
                 var fontState:FontBakerState = cast state;
                 fontState.exportFont(outputPath);
+                return 1;
             } else {
                 log("Editor: Current state is not FontBakerState");
+                return 0;
             }
         } catch (e:Dynamic) {
             log("Editor: Export font error: " + e);
+            return 0;
         }
     }
     
     /**
      * Rebake the currently loaded font with new settings
      * @param fontSize Font size in pixels
-     * @param atlasWidth Atlas texture width
-     * @param atlasHeight Atlas texture height
+     * @param atlasWidth Atlas texture width, or 0 for automatic sizing
+     * @param atlasHeight Atlas texture height, or 0 for automatic sizing
      * @param firstChar First character to bake
      * @param numChars Number of characters to bake
      */
     @:keep
-    public static function rebakeFont(fontSize:Float, atlasWidth:Int, atlasHeight:Int, firstChar:Int, numChars:Int):Void {
-        if (app == null || !initialized) {
+    public static function rebakeFont(fontSize:Float, atlasWidth:Int, atlasHeight:Int, firstChar:Int, numChars:Int):Int {
+        if (!app.active) {
             log("Editor: Cannot rebake font - engine not initialized");
-            return;
+            return 0;
         }
         
         try {
@@ -529,11 +532,14 @@ class BMFG_Export {
             if (state != null && Std.isOfType(state, FontBakerState)) {
                 var fontState:FontBakerState = cast state;
                 fontState.rebakeFont(fontSize, atlasWidth, atlasHeight, firstChar, numChars);
+                return 1;
             } else {
                 log("Editor: Current state is not FontBakerState");
+                return 0;
             }
         } catch (e:Dynamic) {
             log("Editor: Rebake font error: " + e);
+            return 0;
         }
     }
     
@@ -542,10 +548,10 @@ class BMFG_Export {
      * @param outputName Output name (without extension) of the baked font files
      */
     @:keep
-    public static function loadFont(outputName:String):Void {
-        if (app == null || !initialized) {
+    public static function loadFont(outputName:String):Int {
+        if (!app.active) {
             log("Editor: Cannot load font - engine not initialized");
-            return;
+            return 0;
         }
         
         try {
@@ -556,11 +562,14 @@ class BMFG_Export {
             if (state != null && Std.isOfType(state, FontBakerState)) {
                 var fontState:FontBakerState = cast state;
                 fontState.loadFont(outputName);
+                return 1;
             } else {
                 log("Editor: Current state is not FontBakerState");
+                return 0;
             }
         } catch (e:Dynamic) {
             log("Editor: Load font error: " + e);
+            return 0;
         }
     }
 }

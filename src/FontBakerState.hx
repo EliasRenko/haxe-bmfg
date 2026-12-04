@@ -6,9 +6,11 @@ import Renderer;
 import utils.FontBaker;
 import utils.BakedFontData;
 import display.BitmapFont;
+import display.Checkerboard;
 import display.Text;
 import entity.DisplayEntity;
 import loaders.FontLoader;
+import KeyCode;
 
 /**
  * FontBakerState - Test state for baking TrueType fonts to bitmap atlases
@@ -19,6 +21,7 @@ import loaders.FontLoader;
  */
 class FontBakerState extends State {
     
+    public var checkerboard(default, null):Checkerboard;
     private var bitmapFont:BitmapFont;
     private var displayText:Text;
     private var fontEntity:DisplayEntity;
@@ -27,7 +30,12 @@ class FontBakerState extends State {
     private var outputName:String;
     private var cachedFontBytes:haxe.io.Bytes;
     private var cachedFontName:String;
+    private var cachedFontPath:String;
     private var currentBakedData:BakedFontData;
+    private var fontSources:Array<{path:String, name:String, bytes:haxe.io.Bytes, size:Float}> = [];
+    private var selectedFontIndex:Int = -1;
+    private var bakedFirstChar:Int = 32;
+    private var bakedNumChars:Int = 96;
     
     public function new(app:App) {
         super("FontBakerState", app);
@@ -38,10 +46,11 @@ class FontBakerState extends State {
         
         // Set up orthographic camera for 2D text rendering
         camera.ortho = true;
+        checkerboard = new Checkerboard(app.renderer, camera);
         
         // Log camera and window info for debugging
         app.log.info(0, "=== Camera Setup ===");
-        app.log.info(0, "Window size: " + app.WINDOW_WIDTH + "x" + app.WINDOW_HEIGHT);
+        app.log.info(0, "Window size: " + app.window.size.x + "x" + app.window.size.y);
         app.log.info(0, "Camera ortho: " + camera.ortho);
         app.log.info(0, "Camera zoom: " + camera.zoom);
         app.log.info(0, "Camera position: (" + camera.x + ", " + camera.y + ", " + camera.z + ")");
@@ -64,6 +73,24 @@ class FontBakerState extends State {
             // Update current settings
             this.fontPath = fontPath;
             this.currentFontSize = fontSize;
+            var fileName = getFontName(fontPath);
+            var found = -1;
+            for (i in 0...fontSources.length) {
+                if (fontSources[i].path == fontPath) {
+                    found = i;
+                    break;
+                }
+            }
+
+            var fontBytes = sys.io.File.getBytes(fontPath);
+            if (found >= 0) {
+                fontSources[found].bytes = fontBytes;
+                fontSources[found].size = fontSize;
+                selectedFontIndex = found;
+            } else {
+                fontSources.push({path: fontPath, name: fileName, bytes: fontBytes, size: fontSize});
+                selectedFontIndex = fontSources.length - 1;
+            }
             
             // Bake to RAM and display (without file export)
             app.log.info(0, 'Baking font to RAM (no file export)...');
@@ -73,6 +100,16 @@ class FontBakerState extends State {
             app.log.error(0, 'Error in importFont: $e');
             throw e;
         }
+    }
+
+    public function clearFonts():Void {
+        fontSources = [];
+        selectedFontIndex = -1;
+        cachedFontBytes = null;
+        cachedFontName = null;
+        cachedFontPath = null;
+        currentBakedData = null;
+        releaseDisplayedFont(app.renderer);
     }
     
     /**
@@ -110,7 +147,16 @@ class FontBakerState extends State {
             app.log.info(0, 'To directory: "$dirPath"');
             
             // Export to disk using the base path (without extension)
-            currentBakedData.exportToFiles(basePath);
+            repackAllFonts(0, 0, bakedFirstChar, bakedNumChars);
+            var sources:Array<{name:String, sourceBase64:String, size:Int}> = [];
+            for (source in fontSources) {
+                sources.push({
+                    name: source.name,
+                    sourceBase64: haxe.crypto.Base64.encode(source.bytes),
+                    size: Std.int(source.size)
+                });
+            }
+            currentBakedData.exportPackage(basePath, sources);
             app.log.info(0, "Font exported successfully!");
             
         } catch (e:Dynamic) {
@@ -128,12 +174,10 @@ class FontBakerState extends State {
         
         try {
             this.outputName = outputName;
-            
-            // Setup and display (will reuse existing entity)
-            app.log.info(0, 'Starting font setup...');
             setupBakedFont(app.renderer, outputName);
         } catch (e:Dynamic) {
             app.log.error(0, 'Error in loadFont: $e');
+            throw e;
         }
     }
     
@@ -158,30 +202,21 @@ class FontBakerState extends State {
             }
             
             // Load font bytes from disk only if not cached or different font
-            if (cachedFontBytes == null || cachedFontName != fileName) {
+            if (cachedFontBytes == null || cachedFontPath != fontPath) {
                 app.log.info(0, "Loading font bytes from disk: " + fontPath);
                 cachedFontBytes = sys.io.File.getBytes(fontPath);
                 cachedFontName = fileName;
+                cachedFontPath = fontPath;
             } else {
                 app.log.info(0, "Using cached font bytes for: " + fileName);
             }
             
-            // Bake font in memory (no file I/O)
-            var bakedData = FontBaker.bakeFontFromBytes(
-                cachedFontBytes,
-                fileName,
-                fontSize,
-                512,
-                512,
-                32,
-                96
-            );
-            
-            // Store for later export
-            currentBakedData = bakedData;
+            var bakedData = repackAllFonts(0, 0, 32, 96);
+            bakedFirstChar = 32;
+            bakedNumChars = 96;
             
             app.log.info(0, "Font baked to RAM, setting up display...");
-            setupBakedFontFromData(app.renderer, bakedData);
+            setupBakedFontFromData(app.renderer, bakedData, selectedFontIndex);
         } catch (e:Dynamic) {
             app.log.error(0, 'Font RAM baking failed: $e');
             throw e;
@@ -191,18 +226,19 @@ class FontBakerState extends State {
     /**
      * Setup and display font from in-memory data
      */
-    private function setupBakedFontFromData(renderer:Renderer, bakedData:BakedFontData):Void {
+    private function setupBakedFontFromData(renderer:Renderer, bakedData:BakedFontData, faceIndex:Int = 0):Void {
         app.log.info(0, "");
         app.log.info(0, "Setting up font from in-memory data...");
         
         try {
-            // Build font data structure from BakedFontData
+            var faceIdx = faceIndex >= 0 && faceIndex < bakedData.faces.length ? faceIndex : 0;
+            var face = bakedData.faces[faceIdx];
             var atlasFileName = bakedData.fontName + ".tga";
             var fontDataJson = {
                 font: {
                     info: {
-                        _face: bakedData.fontName,
-                        _size: Std.string(bakedData.fontSize),
+                        _face: face.fontName,
+                        _size: Std.string(face.fontSize),
                         _bold: "0",
                         _italic: "0",
                         _charset: "",
@@ -215,8 +251,8 @@ class FontBakerState extends State {
                         _outline: "0"
                     },
                     common: {
-                        _lineHeight: Std.string(bakedData.lineHeight),
-                        _base: Std.string(bakedData.base),
+                        _lineHeight: Std.string(face.lineHeight),
+                        _base: Std.string(face.base),
                         _scaleW: Std.string(bakedData.atlasWidth),
                         _scaleH: Std.string(bakedData.atlasHeight),
                         _pages: "1",
@@ -226,7 +262,7 @@ class FontBakerState extends State {
                         _greenChnl: "4",
                         _blueChnl: "4"
                     },
-                    metrics: bakedData.metrics,
+                    metrics: face.metrics,
                     pages: {
                         page: {
                             _id: "0",
@@ -234,7 +270,7 @@ class FontBakerState extends State {
                         }
                     },
                     chars: {
-                        char: bakedData.chars
+                        char: face.chars
                     }
                 }
             };
@@ -253,18 +289,12 @@ class FontBakerState extends State {
             var fontTexture = renderer.uploadTexture(bakedData.textureData);
             app.log.info(0, 'Font texture uploaded from memory, ID: ${fontTexture.id}');
             
-            // Create text shader
-            app.log.info(0, "Loading text shaders...");
-            var textVertShader = app.resources.getText("shaders/text.vert");
-            var textFragShader = app.resources.getText("shaders/text.frag");
-            var textProgramInfo = renderer.createProgramInfo("text", textVertShader, textFragShader);
-            
-            // Create bitmap font
+            // BitmapFont uses the TexturedShader Haxe shader class.
             app.log.info(0, "Creating BitmapFont...");
-            bitmapFont = new BitmapFont(textProgramInfo, fontTexture, fontData);
-            bitmapFont.init(renderer);
+            releaseDisplayedFont(renderer);
+            bitmapFont = new BitmapFont(renderer, fontTexture, fontData);
             
-            app.log.info(0, "BitmapFont created, visible=" + bitmapFont.visible);
+            app.log.info(0, "BitmapFont created");
             
             // Create text to display
             var centerX = app.window.size.x / 2 - 150;
@@ -275,29 +305,16 @@ class FontBakerState extends State {
             centerY = Math.round(centerY);
             
             displayText = new Text(bitmapFont, 
-                "Hello, World!\nBaked Font Test\n" + bakedData.fontName + " @ " + Std.int(currentFontSize) + "px\n\nABCDEFGHIJKLMNOPQRSTUVWXYZ\nabcdefghijklmnopqrstuvwxyz\n0123456789\n!@#$%^&*()_+-=[]{}|;':,\",./<>?",
+                "Hello, World!\nBaked Font Test\n" + face.fontName + " @ " + Std.int(face.fontSize) + "px\n\nABCDEFGHIJKLMNOPQRSTUVWXYZ\nabcdefghijklmnopqrstuvwxyz\n0123456789\n!@#$%^&*()_+-=[]{}|;':,\",./<>?",
                 centerX, 
                 centerY - 100
             );
-            
-            // Update buffers after adding text tiles
-            bitmapFont.needsBufferUpdate = true;
-            bitmapFont.updateBuffers(renderer);
-            
-            // Reuse or create font entity
-            if (fontEntity == null) {
-                fontEntity = new DisplayEntity(bitmapFont, "baked_font_display");
-                addEntity(fontEntity);
-                app.log.info(0, "Created new font entity");
-            } else {
-                fontEntity.displayObject = bitmapFont;
-                app.log.info(0, "Updated existing font entity");
-            }
             
             app.log.info(0, "Font displayed successfully from memory!");
             app.log.info(0, "BitmapFont has " + bitmapFont.getTileCount() + " tiles");
         } catch (e:Dynamic) {
             app.log.error(0, "Failed to setup font from data - " + e);
+            throw e;
         }
     }
     
@@ -364,24 +381,16 @@ class FontBakerState extends State {
             var fontTexture = renderer.uploadTexture(fontTextureData);
             app.log.info(0, 'Font texture uploaded, ID: ${fontTexture.id}');
             
-            // Create text shader
-            app.log.info(0, "Loading text shaders...");
-            var textVertShader = app.resources.getText("shaders/text.vert");
-            app.log.info(0, 'text.vert loaded: ${textVertShader != null}, length=${textVertShader != null ? textVertShader.length : 0}');
-            var textFragShader = app.resources.getText("shaders/text.frag");
-            app.log.info(0, 'text.frag loaded: ${textFragShader != null}, length=${textFragShader != null ? textFragShader.length : 0}');
-            var textProgramInfo = renderer.createProgramInfo("text", textVertShader, textFragShader);
-            
-            app.log.info(0, "Shader program created: " + (textProgramInfo != null));
+            // BitmapFont uses the TexturedShader Haxe shader class.
             app.log.info(0, "Font texture ID: " + fontTexture.id);
             app.log.info(0, "Font texture size: " + fontTextureData.width + "x" + fontTextureData.height);
             
             // Create bitmap font
             app.log.info(0, "Creating BitmapFont...");
-            bitmapFont = new BitmapFont(textProgramInfo, fontTexture, fontData);
-            bitmapFont.init(renderer);
+            releaseDisplayedFont(renderer);
+            bitmapFont = new BitmapFont(renderer, fontTexture, fontData);
             
-            app.log.info(0, "BitmapFont created, visible=" + bitmapFont.visible);
+            app.log.info(0, "BitmapFont created");
             
             // Create text to display
             var centerX = app.window.size.x / 2 - 150;
@@ -401,35 +410,31 @@ class FontBakerState extends State {
                 centerY - 100
             );
             
-            app.log.info(0, "Text created, visible=" + displayText.visible);
+            app.log.info(0, "Text created");
             app.log.info(0, "Text size: " + displayText.width + "x" + displayText.height);
             app.log.info(0, "Tiles before buffer update: " + bitmapFont.getTileCount());
             app.log.info(0, "Atlas regions defined: " + Lambda.count(bitmapFont.atlasRegions));
             
-            // Update buffers after adding text tiles
-            bitmapFont.needsBufferUpdate = true;
-            bitmapFont.updateBuffers(renderer);
-            
-            app.log.info(0, "Buffers updated");
-            
-            // Reuse or create font entity
-            if (fontEntity == null) {
-                fontEntity = new DisplayEntity(bitmapFont, "baked_font_display");
-                addEntity(fontEntity);
-                app.log.info(0, "Created new font entity");
-            } else {
-                fontEntity.displayObject = bitmapFont;
-                app.log.info(0, "Updated existing font entity");
-            }
-            
-            app.log.info(0, "Entity active=" + fontEntity.active + ", visible=" + fontEntity.visible);
-            app.log.info(0, "DisplayObject visible=" + fontEntity.displayObject.visible);
+            app.log.info(0, "Bitmap font text tiles created");
             app.log.info(0, "Total entities in state: " + entities.length);
             
             app.log.info(0, "Baked font displayed successfully!");
             app.log.info(0, "BitmapFont has " + bitmapFont.getTileCount() + " tiles");
         } catch (e:Dynamic) {
             app.log.error(0, "Failed to load or display font - " + e);
+            throw e;
+        }
+    }
+
+    private function releaseDisplayedFont(renderer:Renderer):Void {
+        if (displayText != null) {
+            displayText.dispose();
+            displayText = null;
+        }
+        if (bitmapFont != null) {
+            renderer.disposeTexture(bitmapFont.tileBatch.texture);
+            bitmapFont.tileBatch.release(renderer);
+            bitmapFont = null;
         }
     }
     
@@ -469,12 +474,12 @@ class FontBakerState extends State {
      * Rebake the currently loaded font with new settings
      * Must call importFont() first to have a font path loaded
      * @param fontSize Font size in pixels
-     * @param atlasWidth Atlas texture width (default 512)
-     * @param atlasHeight Atlas texture height (default 512)
+     * @param atlasWidth Atlas texture width, or 0 for automatic sizing
+     * @param atlasHeight Atlas texture height, or 0 for automatic sizing
      * @param firstChar First character to bake (default 32 = space)
      * @param numChars Number of characters to bake (default 96 = ASCII printable)
      */
-    public function rebakeFont(fontSize:Float, atlasWidth:Int = 512, atlasHeight:Int = 512, 
+    public function rebakeFont(fontSize:Float, atlasWidth:Int = 0, atlasHeight:Int = 0,
                                firstChar:Int = 32, numChars:Int = 96):Void {
         app.log.info(0, 'rebakeFont called with size: $fontSize, atlas: ${atlasWidth}x${atlasHeight}, range: $firstChar-${firstChar + numChars - 1}');
         
@@ -484,8 +489,13 @@ class FontBakerState extends State {
                 throw "No font loaded. Call importFont() first!";
             }
             
-            // Update current size
             this.currentFontSize = fontSize;
+            for (i in 0...fontSources.length) {
+                if (i == selectedFontIndex) {
+                    fontSources[i].size = fontSize;
+                    break;
+                }
+            }
             
             var separator = "";
             for (i in 0...60) separator += "=";
@@ -496,22 +506,15 @@ class FontBakerState extends State {
             app.log.info(0, '  Character range: $firstChar-${firstChar + numChars - 1} ($numChars chars)');
             app.log.info(0, separator);
             
-            // Bake font with new settings
-            var bakedData = FontBaker.bakeFontFromBytes(
-                cachedFontBytes,
-                cachedFontName,
-                fontSize,
-                atlasWidth,
-                atlasHeight,
-                firstChar,
-                numChars
-            );
+            var bakedData = repackAllFonts(atlasWidth, atlasHeight, firstChar, numChars);
+            bakedFirstChar = firstChar;
+            bakedNumChars = numChars;
             
             // Store for later export
             currentBakedData = bakedData;
             
             app.log.info(0, "Font rebaked successfully, updating display...");
-            setupBakedFontFromData(app.renderer, bakedData);
+            setupBakedFontFromData(app.renderer, bakedData, selectedFontIndex);
             
         } catch (e:Dynamic) {
             app.log.error(0, 'Font rebaking failed: $e');
@@ -519,16 +522,72 @@ class FontBakerState extends State {
         }
     }
     
+    override public function release():Void {
+        if (checkerboard != null) {
+            checkerboard.release(app.renderer);
+            checkerboard = null;
+        }
+        super.release();
+    }
+
     private var renderFrameCount:Int = 0;
+
+    private function getFontName(fontPath:String):String {
+        var lastSlash = Std.int(Math.max(fontPath.lastIndexOf("/"), fontPath.lastIndexOf("\\")));
+        var fileName = fontPath.substring(lastSlash + 1);
+        if (fileName.indexOf(".") > 0) {
+            fileName = fileName.substring(0, fileName.lastIndexOf("."));
+        }
+        return fileName;
+    }
+
+    private function repackAllFonts(atlasWidth:Int, atlasHeight:Int, firstChar:Int, numChars:Int):BakedFontData {
+        if (fontSources.length == 0) {
+            throw "No fonts loaded";
+        }
+        if ((atlasWidth == 0) != (atlasHeight == 0) || atlasWidth < 0 || atlasHeight < 0) {
+            throw "Atlas dimensions must both be positive or both be zero for automatic sizing";
+        }
+        var entries:Array<{ bytes:haxe.io.Bytes, name:String, size:Float,
+                            ?firstChar:Null<Int>, ?numChars:Null<Int> }> = [];
+        for (source in fontSources) {
+            entries.push({
+                bytes: source.bytes,
+                name: source.name,
+                size: source.size,
+                firstChar: firstChar,
+                numChars: numChars
+            });
+        }
+        currentBakedData = atlasWidth == 0
+            ? AutoFontBaker.bake(entries)
+            : FontBaker.bakeMultiple(entries, atlasWidth, atlasHeight);
+        app.log.info(0, 'Packed atlas: ${currentBakedData.atlasWidth}x${currentBakedData.atlasHeight}');
+        return currentBakedData;
+    }
+
+    public function getAtlasWidth():Int {
+        return bitmapFont != null ? bitmapFont.tileBatch.texture.width : 0;
+    }
+
+    public function getAtlasHeight():Int {
+        return bitmapFont != null ? bitmapFont.tileBatch.texture.height : 0;
+    }
     
     override public function render(renderer:Renderer):Void {
+        checkerboard.render(renderer);
+
         // Enable alpha blending for text transparency
         renderer.setBlendMode(true);
+
+        if (bitmapFont != null) {
+            bitmapFont.render(renderer);
+        }
         
         // Only log first 3 frames to reduce spam
         if (renderFrameCount < 3) {
             if (bitmapFont != null) {
-                trace("FontBakerState: DEBUG RENDER - Font tiles: " + bitmapFont.getTileCount() + ", visible: " + bitmapFont.visible);
+                trace("FontBakerState: DEBUG RENDER - Font tiles: " + bitmapFont.getTileCount());
             }
             
             var renderCount = 0;
