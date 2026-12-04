@@ -1,6 +1,7 @@
 package;
 
 import SDL;
+import Logger;
 
 @:headerCode('#include "BMFG_Native.h"')
 @:cppFileCode('
@@ -209,7 +210,7 @@ class BMFG_Export {
             
             // Load the font baker state
             app.addState(new FontBakerState(app));
-            app.log.info(1, "FontBakerState loaded");
+            Logger.logInfo(1, "FontBakerState loaded");
             
             log("App initialized successfully");
 
